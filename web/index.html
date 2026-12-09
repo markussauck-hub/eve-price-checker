@@ -358,7 +358,27 @@
          border: 1px solid var(--border); color: var(--muted); background: rgba(8,10,14,.45); white-space: nowrap; cursor: default; }
   .use.ok { color: var(--pos); border-color: color-mix(in srgb, var(--pos) 55%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--pos) 25%, transparent); }
   .use.no { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 55%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--neg) 25%, transparent); }
-  .use[hidden], .req[hidden] { display: none; }
+  .use[hidden], .req[hidden], .use-pop[hidden] { display: none; }
+  button.use { cursor: pointer; font: 700 11px var(--ui); }
+  button.use:hover { filter: brightness(1.25); }
+  .head .grow { position: relative; }
+  .use-pop { position: absolute; top: 34px; z-index: 30; min-width: 300px; max-width: min(460px, 92vw); padding: 10px;
+             background: linear-gradient(160deg, rgb(34,40,50), rgb(14,17,22)); border: 1px solid var(--border); border-radius: 12px;
+             box-shadow: 0 12px 34px rgba(0,0,0,.6); display: flex; flex-direction: column; gap: 4px; }
+  .use-pop .up-head { font-size: 12px; color: var(--muted); padding: 0 4px 4px; }
+  .use-pop .up-row { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px;
+                     background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); color: var(--text); font: 600 13px var(--ui); cursor: pointer; }
+  .use-pop button.up-row:hover { border-color: var(--accent); background: rgba(127,207,255,.08); }
+  .use-pop .up-row.off { cursor: default; opacity: .7; }
+  .use-pop .up-name { flex: 1; min-width: 0; }
+  .use-pop .up-lv { font: 600 12px var(--mono); color: var(--neg); }
+  .use-pop .up-lv i { font-style: normal; color: var(--muted); }
+  .use-pop .up-go { font: 700 10px var(--ui); letter-spacing: .06em; color: var(--accent); }
+  .use-pop .up-foot { font-size: 11px; color: var(--muted); padding: 4px 4px 0; }
+  .req button.rq { font: inherit; color: inherit; cursor: pointer; }
+  .req button.rq.pos { color: var(--pos); }
+  .req button.rq.neg { color: var(--neg); }
+  .req button.rq:hover { border-color: var(--accent); }
   .req { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 5px; font-size: 12px; }
   .req .k { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
   .req .rq { padding: 1px 7px; border-radius: 6px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); white-space: nowrap; }
@@ -677,10 +697,11 @@
         <div class="grow">
           <div class="titlerow">
             <h2 id="title">Bitte Artikel wählen</h2>
-            <span class="use" id="use" hidden></span>
+            <button class="use" id="use" type="button" aria-haspopup="true" aria-expanded="false" hidden></button>
           </div>
           <div class="subtitle" id="sub">Links suchen und auswählen</div>
           <div class="req" id="req" hidden></div>
+          <div class="use-pop" id="use-pop" hidden></div>
         </div>
         <button class="btn-ghost" id="refresh" type="button" disabled>AKTUALISIEREN</button>
       </div>
@@ -1108,9 +1129,13 @@ function renderUse() {
   const have = st.char && st.skills ? (id) => st.skills[id] ?? 0 : null;
   const missing = have ? req.filter(([id, lv]) => have(id) < lv) : [];
   box.innerHTML = `<span class="k">Benötigt:</span> ` + req.map(([id, lv]) => {
-    if (!have) return `<span class="rq">${esc(name(id))} ${ROMAN[lv]}</span>`;
+    const link = (cls, title, inner) => BY_ID.has(id)
+      ? `<button type="button" class="rq ${cls}" data-skill="${id}" title="${title} · Klick: Preis des Skillbuchs">${inner}</button>`
+      : `<span class="rq ${cls}" title="${title} · nicht am Markt handelbar">${inner}</span>`;
+    if (!have) return link("", esc(name(id)), `${esc(name(id))} ${ROMAN[lv]}`);
     const h = have(id), ok = h >= lv;
-    return `<span class="rq ${ok ? "pos" : "neg"}" title="${ok ? "vorhanden" : "fehlt"} · dein Level: ${h ? ROMAN[h] : "nicht gelernt"}">${ok ? "✔" : "✘"} ${esc(name(id))} ${ROMAN[lv]}${ok ? "" : ` <i>(${h ? ROMAN[h] : "–"})</i>`}</span>`;
+    return link(ok ? "pos" : "neg", `${ok ? "vorhanden" : "fehlt"} · dein Level: ${h ? ROMAN[h] : "nicht gelernt"}`,
+      `${ok ? "✔" : "✘"} ${esc(name(id))} ${ROMAN[lv]}${ok ? "" : ` <i>(${h ? ROMAN[h] : "–"})</i>`}`);
   }).join("");
   box.hidden = false;
   if (!have) {
@@ -1123,7 +1148,37 @@ function renderUse() {
     badge.title = `${st.char.name}: ` + (missing.length ? `fehlt ${missing.map(([id, lv]) => `${name(id)} ${ROMAN[lv]}`).join(", ")}` : "alle Skill-Voraussetzungen erfüllt");
   }
   badge.hidden = false;
+
+  // Popup beim Klick auf das Badge: fehlende Skills (eingeloggt) bzw. alle benötigten, jeweils mit Link zum Skillbuch
+  const list = have ? missing : req;
+  const head = have ? (missing.length ? `${esc(st.char.name)} fehlt:` : `${esc(st.char.name)} hat alle Skills.`) : "Benötigte Skills (zum Prüfen mit EVE anmelden):";
+  $("use-pop").innerHTML = `<div class="up-head">${head}</div>` + list.map(([id, lv]) => {
+    const h = have ? have(id) : null;
+    const lvl = `<span class="up-lv">${ROMAN[lv]}${have ? ` <i>(du: ${h ? ROMAN[h] : "–"})</i>` : ""}</span>`;
+    return BY_ID.has(id)
+      ? `<button type="button" class="up-row" data-skill="${id}"><span class="up-name">${esc(name(id))}</span>${lvl}<span class="up-go">PREIS →</span></button>`
+      : `<div class="up-row off"><span class="up-name">${esc(name(id))}</span>${lvl}<span class="up-go">nicht handelbar</span></div>`;
+  }).join("") + (have && missing.length ? `<div class="up-foot">Klick öffnet das Skillbuch mit Hub-Preisen.</div>` : "");
 }
+
+function useClose() { $("use-pop").hidden = true; $("use").setAttribute("aria-expanded", "false"); }
+$("use").addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  const pop = $("use-pop"), open = pop.hidden;
+  pop.hidden = !open; $("use").setAttribute("aria-expanded", String(open));
+  if (open) {
+    const b = $("use").getBoundingClientRect(), host = $("use").closest(".grow").getBoundingClientRect();
+    pop.style.left = `${Math.max(0, Math.min(b.left - host.left, host.width - pop.offsetWidth))}px`;
+    Sound.ping?.();
+  }
+});
+// Klick auf einen Skill (im Popup oder in der Liste) öffnet das Skillbuch im Price Checker
+document.addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-skill]");
+  if (btn) { useClose(); location.hash = `#${btn.dataset.skill}`; return; }
+  if (!$("use-pop").hidden && !ev.target.closest("#use-pop")) useClose();
+});
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") useClose(); });
 
 // ---------------------------------------------------------------- Preise
 async function loadPrices() {
@@ -1131,6 +1186,7 @@ async function loadPrices() {
   $("empty").hidden = true;
   $("result").hidden = false;
   $("title").textContent = item.name;
+  useClose();
   renderUse();
   $("sub").textContent = `TypeID ${item.id} · lade Preise …`;
   $("icon").src = `https://images.evetech.net/types/${item.id}/icon?size=64`;
