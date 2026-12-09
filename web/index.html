@@ -352,6 +352,20 @@
               border: 1px solid rgba(255,255,255,.10); box-shadow: 0 0 14px rgba(127,207,255,.18); flex: none; }
   .head img[hidden] { display: none; }
   .head .grow { flex: 1; min-width: 0; }
+  .titlerow { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .titlerow h2 { min-width: 0; }
+  .use { flex: none; font: 700 11px var(--ui); letter-spacing: .06em; padding: 4px 10px; border-radius: 999px;
+         border: 1px solid var(--border); color: var(--muted); background: rgba(8,10,14,.45); white-space: nowrap; cursor: default; }
+  .use.ok { color: var(--pos); border-color: color-mix(in srgb, var(--pos) 55%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--pos) 25%, transparent); }
+  .use.no { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 55%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--neg) 25%, transparent); }
+  .use[hidden], .req[hidden] { display: none; }
+  .req { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 5px; font-size: 12px; }
+  .req .k { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .req .rq { padding: 1px 7px; border-radius: 6px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); white-space: nowrap; }
+  .req .rq.pos { color: var(--pos); }
+  .req .rq.neg { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 40%, transparent); }
+  .req .rq i { font-style: normal; opacity: .75; }
+  @media (max-width: 640px) { .titlerow { flex-wrap: wrap; row-gap: 4px; } }
   .head h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .hubs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
@@ -661,8 +675,12 @@
       <div class="head">
         <img id="icon" alt="" hidden>
         <div class="grow">
-          <h2 id="title">Bitte Artikel wählen</h2>
+          <div class="titlerow">
+            <h2 id="title">Bitte Artikel wählen</h2>
+            <span class="use" id="use" hidden></span>
+          </div>
           <div class="subtitle" id="sub">Links suchen und auswählen</div>
+          <div class="req" id="req" hidden></div>
         </div>
         <button class="btn-ghost" id="refresh" type="button" disabled>AKTUALISIEREN</button>
       </div>
@@ -780,6 +798,7 @@ const store = {
 let ITEMS = [], BY_ID = new Map(), filtered = [], rendered = 0, selIdx = -1, current = null, generated = "";
 let results = null, loadToken = 0;
 let BUILD = null, matList = [];
+let SKILLREQ = null;          // skills.json: { names, r: { typeId: [[skillId, level], …] } } oder { failed }
 let matPrices = {}, matToken = 0;          // typeId -> [Hub-Ergebnis je Station] (Ø Sell der Baumaterialien)
 const priceCache = new Map();              // "station:typeId" -> { t, r } – 5 Minuten
 const PRICE_TTL = 5 * 60 * 1000;
@@ -931,6 +950,10 @@ async function init() {
 
   $("runs").value = store.get("runs", 1);
   $("me").value = store.get("me", 10);
+  fetch("skills.json", { cache: "no-cache" })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    .then((d) => { SKILLREQ = d; renderUse(); })
+    .catch((e) => { SKILLREQ = { failed: String(e.message || e) }; renderUse(); });
   fetch("build.json", { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
     .then((d) => { BUILD = d; if (current) { renderMats(); loadMatPrices(); } })
@@ -1069,12 +1092,46 @@ function updateTaxInfo() {
   $("taxinfo").textContent = `Sales Tax ${pct} %` + (acctChar ? ` · Accounting aus ${acctChar}` : "");
 }
 
+// ---------------------------------------------------------------- Benutzbar mit deinen Skills?
+// Voraussetzungen aus requiredSkill1–6 (SDE); eigene Level aus dem EVE-Login (aktive Level, Alpha-Grenzen inklusive)
+function renderUse() {
+  const badge = $("use"), box = $("req");
+  const req = current && SKILLREQ?.r ? SKILLREQ.r[String(current.id)] || [] : null;
+  if (!req) { badge.hidden = box.hidden = true; return; }
+  const name = (id) => SKILLREQ.names?.[id] || `Skill #${id}`;
+  if (!req.length) {
+    badge.className = "use ok"; badge.textContent = "✔ KEINE SKILLS NÖTIG";
+    badge.title = "Dieses Item hat keine Skill-Voraussetzungen"; badge.hidden = false; box.hidden = true;
+    return;
+  }
+  const st = EveSSO.state();
+  const have = st.char && st.skills ? (id) => st.skills[id] ?? 0 : null;
+  const missing = have ? req.filter(([id, lv]) => have(id) < lv) : [];
+  box.innerHTML = `<span class="k">Benötigt:</span> ` + req.map(([id, lv]) => {
+    if (!have) return `<span class="rq">${esc(name(id))} ${ROMAN[lv]}</span>`;
+    const h = have(id), ok = h >= lv;
+    return `<span class="rq ${ok ? "pos" : "neg"}" title="${ok ? "vorhanden" : "fehlt"} · dein Level: ${h ? ROMAN[h] : "nicht gelernt"}">${ok ? "✔" : "✘"} ${esc(name(id))} ${ROMAN[lv]}${ok ? "" : ` <i>(${h ? ROMAN[h] : "–"})</i>`}</span>`;
+  }).join("");
+  box.hidden = false;
+  if (!have) {
+    badge.className = "use";
+    badge.textContent = st.busy ? "SKILLS LADEN …" : "? MIT EVE ANMELDEN";
+    badge.title = "Mit EVE anmelden, um zu prüfen, ob dein Charakter das benutzen kann";
+  } else {
+    badge.className = `use ${missing.length ? "no" : "ok"}`;
+    badge.textContent = missing.length ? `✘ NICHT NUTZBAR · ${missing.length} ${missing.length === 1 ? "SKILL FEHLT" : "SKILLS FEHLEN"}` : "✔ NUTZBAR";
+    badge.title = `${st.char.name}: ` + (missing.length ? `fehlt ${missing.map(([id, lv]) => `${name(id)} ${ROMAN[lv]}`).join(", ")}` : "alle Skill-Voraussetzungen erfüllt");
+  }
+  badge.hidden = false;
+}
+
 // ---------------------------------------------------------------- Preise
 async function loadPrices() {
   const item = current, token = ++loadToken;
   $("empty").hidden = true;
   $("result").hidden = false;
   $("title").textContent = item.name;
+  renderUse();
   $("sub").textContent = `TypeID ${item.id} · lade Preise …`;
   $("icon").src = `https://images.evetech.net/types/${item.id}/icon?size=64`;
   $("icon").hidden = false;
@@ -1898,6 +1955,7 @@ EveSSO.onChange(({ char, skills }) => {
   } else acctChar = null;
   updateTaxInfo();
   if (results) renderRoutes();
+  renderUse();
 });
 init();
 </script>

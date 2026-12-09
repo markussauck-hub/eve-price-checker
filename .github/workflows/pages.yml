@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Item-Liste (ESI) und Bau-Rezepte (Fuzzwork SDE) bauen
-        run: python web/build_data.py --out site/items.json --build-out site/build.json
+      - name: Item-Liste (ESI), Bau-Rezepte und Skill-Voraussetzungen (Fuzzwork SDE) bauen
+        run: python web/build_data.py --out site/items.json --build-out site/build.json --skills-out site/skills.json
 
       - name: Seite zusammenstellen
         run: cp web/index.html site/ && cp -r web/fonts site/

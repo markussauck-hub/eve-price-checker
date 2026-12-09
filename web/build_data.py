@@ -4,9 +4,10 @@ Baut die Daten für die Website:
 
   items.json  – alle handelbaren Items (TypeID + Name), Quelle: EVE ESI
   build.json  – Bau-Rezepte dieser Items (Blueprint/Reaktion, Materialien), Quelle: Fuzzwork SDE
+  skills.json – benötigte Skills zum Benutzen dieser Items (requiredSkill1–6), Quelle: Fuzzwork SDE
 
     python build_data.py                                   # schreibt ./items.json und ./build.json
-    python build_data.py --out site/items.json --build-out site/build.json
+    python build_data.py --out site/items.json --build-out site/build.json --skills-out site/skills.json
     python build_data.py --local ./sde_csv                 # SDE-CSVs lokal statt Download
 
 Nur Standardbibliothek.
@@ -31,7 +32,12 @@ ACT_REACTION = 11
 SALVAGE_GROUP = 754      # invGroups: "Salvaged Materials"
 PI_CATEGORY = 43         # invCategories: "Planetary Commodities"
 
+# dgmTypeAttributes: requiredSkill1–6 und die zugehörigen Level
+REQ_SKILL_ATTRS = {182: 1, 183: 2, 184: 3, 1285: 4, 1289: 5, 1290: 6}
+REQ_LEVEL_ATTRS = {277: 1, 278: 2, 279: 3, 1286: 4, 1287: 5, 1288: 6}
+
 csv.field_size_limit(min(sys.maxsize, 2**31 - 1))
+_csv_cache = {}
 
 
 # ---------------------------------------------------------------------------
@@ -71,7 +77,9 @@ def build_items():
 # Fuzzwork SDE: Bau-Rezepte
 # ---------------------------------------------------------------------------
 def rows(name, local_dir=None):
-    if local_dir:
+    if name in _csv_cache:
+        text = _csv_cache[name]
+    elif local_dir:
         text = (Path(local_dir) / f"{name}.csv").read_text(encoding="utf-8-sig")
     else:
         url = f"{SDE_URL}{name}.csv"
@@ -79,6 +87,7 @@ def rows(name, local_dir=None):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=300) as resp:
             text = resp.read().decode("utf-8-sig")
+    _csv_cache[name] = text
     reader = csv.reader(io.StringIO(text, newline=""))
     header = [h.strip().lower() for h in next(reader)]
     for row in reader:
@@ -165,6 +174,49 @@ def build_recipes(items, local_dir=None):
     }
 
 
+def build_skills(items, local_dir=None):
+    """Item -> [[Skill-TypeID, Level], …] aus requiredSkill1–6 in dgmTypeAttributes."""
+    def val(r):
+        for k in ("valueint", "valuefloat"):
+            v = to_int(r.get(k))
+            if v is not None:
+                return v
+        return None
+
+    skill, level = {}, {}
+    for r in rows("dgmTypeAttributes", local_dir):
+        tid, aid = to_int(r.get("typeid")), to_int(r.get("attributeid"))
+        if tid is None or tid not in items:
+            continue
+        if aid in REQ_SKILL_ATTRS:
+            v = val(r)
+            if v:
+                skill.setdefault(tid, {})[REQ_SKILL_ATTRS[aid]] = v
+        elif aid in REQ_LEVEL_ATTRS:
+            v = val(r)
+            if v is not None:
+                level.setdefault(tid, {})[REQ_LEVEL_ATTRS[aid]] = v
+
+    names = {}
+    for r in rows("invTypes", local_dir):
+        tid = to_int(r.get("typeid"))
+        if tid is not None:
+            names[tid] = r.get("typename", "")
+
+    req, used = {}, set()
+    for tid, slots in skill.items():
+        lst = [[sid, max(1, min(5, level.get(tid, {}).get(n, 1)))] for n, sid in sorted(slots.items())]
+        if lst:
+            req[str(tid)] = lst
+            used.update(sid for sid, _ in lst)
+    print(f"  {len(req)} Items mit Skill-Voraussetzungen, {len(used)} verschiedene Skills", flush=True)
+    return {
+        "source": "Fuzzwork SDE dump (dgmTypeAttributes: requiredSkill1–6)",
+        "names": {str(i): names.get(i, f"#{i}") for i in sorted(used)},
+        "r": req,
+    }
+
+
 def write(path, data):
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -176,6 +228,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="items.json")
     ap.add_argument("--build-out", default="build.json")
+    ap.add_argument("--skills-out", default="skills.json")
     ap.add_argument("--local", help="Ordner mit lokalen SDE-CSVs statt Download")
     args = ap.parse_args()
 
@@ -190,6 +243,11 @@ def main():
     if not recipes["r"]:
         sys.exit("Keine Bau-Rezepte gefunden – Datenquelle prüfen.")
     write(args.build_out, {"generated": generated, **recipes})
+
+    skills = build_skills(items, args.local)
+    if not skills["r"]:
+        sys.exit("Keine Skill-Voraussetzungen gefunden – Datenquelle prüfen.")
+    write(args.skills_out, {"generated": generated, **skills})
 
 
 if __name__ == "__main__":
