@@ -666,6 +666,7 @@
         <a class="btn-ghost" id="to-home" data-umami-event="nav-click" data-umami-event-target="homestation" href="https://lincolnsoft.de/" title="Zurück zur Lincolnsoft Homestation"><span class="arrow">⌂</span>BACK TO HOMESTATION</a>
         <a class="btn-ghost" id="to-tool" data-umami-event="nav-click" data-umami-event-target="invention-helper" href="https://markussauck-hub.github.io/eve-invention-helper/" title="Zum EVE Invention Helper wechseln – das aktuelle Item wird mitgenommen"><span class="arrow">⇄</span>EVE INVENTION HELPER</a>
         <a class="btn-ghost" id="to-radar" data-umami-event="nav-click" data-umami-event-target="asset-radar" href="https://markussauck-hub.github.io/eve-asset-radar/" title="Zum EVE Asset Radar – dein Inventar nach Preistrend"><span class="arrow">⇄</span>ASSET RADAR</a>
+        <a class="btn-ghost" id="to-af" data-umami-event="nav-click" data-umami-event-target="agent-finder" href="https://markussauck-hub.github.io/eveagentfinder/" title="Zum EVE Agent Finder – Missions-Agenten nach Sprüngen und Standings"><span class="arrow">⇄</span>AGENT FINDER</a>
       </nav>
     </div>
     <div class="brand hright">
@@ -795,6 +796,7 @@ const ON_LINCOLNSOFT = /(^|\.)lincolnsoft\.de$/.test(location.hostname);
 const TOOL_URL = ON_LINCOLNSOFT ? "/invention-helper/" : "https://markussauck-hub.github.io/eve-invention-helper/";
 document.getElementById("to-tool")?.setAttribute("href", TOOL_URL);
 document.getElementById("to-radar")?.setAttribute("href", ON_LINCOLNSOFT ? "/asset-radar/" : "https://markussauck-hub.github.io/eve-asset-radar/");
+document.getElementById("to-af")?.setAttribute("href", ON_LINCOLNSOFT ? "/agent-finder/" : "https://markussauck-hub.github.io/eveagentfinder/");
 if (ON_LINCOLNSOFT) document.getElementById("to-home")?.setAttribute("href", "/");
 const BASE_TAX = 0.075;          // Sales Tax ohne Skill
 const ROUTES_SHOWN = 3;
